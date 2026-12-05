@@ -1,4 +1,5 @@
-# On a tag push (v1.2.3): builds the Native AOT release and creates the GitHub release with exe, DLL, zip and notes
+# On a tag push (v1.2.3): runs the tests, builds the Native AOT release and creates the GitHub release with exe, DLL, zip,
+# SHA256SUMS.txt and notes
 # generated from the commit subjects since the previous tag (.github/release-notes.ps1).
 name: Release
 
@@ -13,11 +14,13 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      # Actions are pinned to commit SHAs; the comment names the release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # release notes need the previous tag and the commits since it
+          persist-credentials: false # the build restores NuGet packages; keep the write token out of .git/config
 
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x
 
@@ -26,6 +29,9 @@ jobs:
         run: |
           $v = (Get-Content version.txt -Raw).Trim()
           if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version.txt ($v)" }
+
+      - name: Test
+        run: dotnet test --project tests/winmangrus.Tests
 
       - name: Publish
         run: dotnet publish -c Release -o publish -p:NoVersionBump=true
@@ -36,5 +42,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = (Get-Content version.txt -Raw).Trim()
+          $files = 'publish/winmangrus.exe', 'publish/VirtualDesktopAccessor.dll', "publish/winmangrus-$v-win-x64.zip"
+          # sha256sum format, so `sha256sum -c SHA256SUMS.txt` verifies the downloads
+          $files | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $(Split-Path $_ -Leaf)" } | Set-Content publish/SHA256SUMS.txt
           ./.github/release-notes.ps1 $env:GITHUB_REF_NAME > notes.md
-          gh release create $env:GITHUB_REF_NAME publish/winmangrus.exe publish/VirtualDesktopAccessor.dll "publish/winmangrus-$v-win-x64.zip" --title "winmangrus $v" --notes-file notes.md
+          gh release create $env:GITHUB_REF_NAME @files publish/SHA256SUMS.txt --title "winmangrus $v" --notes-file notes.md
