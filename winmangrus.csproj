@@ -29,6 +29,7 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <DebugType>none</DebugType>
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <!-- VirtualDesktopAccessor.dll 2024-12-16-windows11 (MIT), used by the desktop hotkeys. -->
