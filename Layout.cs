@@ -116,19 +116,20 @@ static unsafe class Layout
         return 1;
     }
 
-    static SavedWindow Capture(LiveWindow w)
+    /// <summary>Saved position of a window; null if the window was closed since it was listed.</summary>
+    static SavedWindow? Capture(LiveWindow w)
     {
         var h = w.Handle;
         RECT r;
         var state = IsZoomed(h) != 0 ? WindowState.Maximized : IsIconic(h) != 0 ? WindowState.Minimized : WindowState.Normal;
         if (state == WindowState.Normal)
         {
-            GetWindowRect(h, &r); // screen coordinates, also correct for snapped windows
+            if (GetWindowRect(h, &r) == 0) return null; // screen coordinates, also correct for snapped windows
         }
         else
         {
             var wp = new WINDOWPLACEMENT { Length = sizeof(WINDOWPLACEMENT) };
-            GetWindowPlacement(h, &wp);
+            if (GetWindowPlacement(h, &wp) == 0) return null;
             r = wp.Normal; // workspace coordinates: shift by the monitor's work-area offset
             var mi = new MONITORINFO { Size = sizeof(MONITORINFO) };
             GetMonitorInfoW(MonitorFromRect(&r, 2 /* MONITOR_DEFAULTTONEAREST */), &mi);
@@ -142,15 +143,19 @@ static unsafe class Layout
         };
     }
 
-    public static void SaveProfile(string name, IEnumerable<LiveWindow> windows)
+    /// <summary>Saves the windows that still exist into the profile; returns their count. Saves nothing if none is left.</summary>
+    public static int SaveProfile(string name, IEnumerable<LiveWindow> windows)
     {
+        var captured = windows.Select(Capture).OfType<SavedWindow>().ToList();
+        if (captured.Count == 0) return 0; // keep the saved profile rather than replace it with an empty one
         var s = Settings.Load();
         var p = s.Find(name) ?? new Profile { Name = name };
         s.Profiles.Remove(p);
         p.Monitors = MonitorSignature();
-        p.Windows = windows.Select(Capture).ToList();
+        p.Windows = captured;
         s.Profiles.Add(p); // last saved = preferred for auto-restore
         s.Save();
+        return captured.Count;
     }
 
     /// <summary>Most recently saved profile whose monitor layout matches the current one.</summary>
@@ -170,21 +175,30 @@ static unsafe class Layout
 
     public static void Restore(Profile p)
     {
-        var live = Enumerate();
-        var used = new HashSet<nint>();
-        var pending = new List<SavedWindow>(p.Windows);
+        foreach (var (handle, saved) in Match(p.Windows, Enumerate()))
+            Apply(handle, saved);
+    }
 
-        // Pass 1: exact title match; pass 2: same program and window class, any title.
+    /// <summary>
+    /// Pairs saved windows with live ones, each live window at most once. Pass 1: exact title match; pass 2: same program
+    /// and window class, any title. Entries with an empty rectangle (saved by older versions from a closed window) are skipped.
+    /// </summary>
+    internal static List<(nint Handle, SavedWindow Saved)> Match(IEnumerable<SavedWindow> saved, IReadOnlyList<LiveWindow> live)
+    {
+        var result = new List<(nint, SavedWindow)>();
+        var used = new HashSet<nint>();
+        var pending = saved.Where(s => s.Right > s.Left && s.Bottom > s.Top).ToList();
         foreach (var exactTitle in new[] { true, false })
             foreach (var s in pending.ToList())
             {
-                var w = live.Find(w => !used.Contains(w.Handle) && w.Exe.Equals(s.Exe, StringComparison.OrdinalIgnoreCase)
-                                       && w.Class == s.Class && (!exactTitle || w.Title == s.Title));
+                var w = live.FirstOrDefault(w => !used.Contains(w.Handle) && w.Exe.Equals(s.Exe, StringComparison.OrdinalIgnoreCase)
+                                                 && w.Class == s.Class && (!exactTitle || w.Title == s.Title));
                 if (w is null) continue;
                 used.Add(w.Handle);
                 pending.Remove(s);
-                Apply(w.Handle, s);
+                result.Add((w.Handle, s));
             }
+        return result;
     }
 
     static void Apply(nint h, SavedWindow s)

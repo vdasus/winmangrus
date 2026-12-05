@@ -180,9 +180,12 @@ static unsafe class ManageWindow
                     MessageBoxW(_hwnd, "Check at least one window.", Program.Title, MB_OK | MB_ICONINFO);
                     break;
                 }
-                Layout.SaveProfile(name, picked);
+                int saved = Layout.SaveProfile(name, picked);
                 FillProfiles(name);
-                MessageBoxW(_hwnd, $"Saved {picked.Count} window(s) to \"{name}\".", Program.Title, MB_OK | MB_ICONINFO);
+                FillWindows(); // the list may hold windows closed since it was filled
+                CheckFromProfile(name);
+                MessageBoxW(_hwnd, saved == 0 ? "The checked windows were closed; nothing saved. The list is refreshed."
+                    : $"Saved {saved} window(s) to \"{name}\".", Program.Title, MB_OK | (saved == 0 ? MB_ICONERROR : MB_ICONINFO));
                 break;
             case IdNew:
                 var newName = PromptName();
