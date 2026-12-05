@@ -37,7 +37,7 @@ sealed class Settings
     // Relaxed escaping keeps non-ASCII window titles readable in the file.
     static readonly SettingsJson Json = new(new JsonSerializerOptions(SettingsJson.Default.Options) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
-    static string FilePath => Path.Combine(AppContext.BaseDirectory, "winmangrus.json");
+    internal static string FilePath { get; set; } = Path.Combine(AppContext.BaseDirectory, "winmangrus.json"); // settable for tests
 
     public Profile? Find(string name) => Profiles.Find(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
@@ -58,9 +58,18 @@ sealed class Settings
 
     public void Save()
     {
-        var tmp = FilePath + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json.Settings));
-        File.Move(tmp, FilePath, true);
+        // One temp file per process: the tray and a command-line run may save at the same time.
+        var tmp = $"{FilePath}.{Environment.ProcessId}.tmp";
+        try
+        {
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json.Settings));
+            File.Move(tmp, FilePath, true);
+        }
+        catch
+        {
+            File.Delete(tmp);
+            throw;
+        }
     }
 }
 

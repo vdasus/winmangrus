@@ -25,7 +25,10 @@ static unsafe class Program
           -autoexit           Exit after processing switches instead of staying in the tray
           -h, --help          Show this help
 
-        Exit code: 1 if a requested profile does not exist, 2 on an unknown switch.
+        Exit code: 0 on success, 2 on an unknown switch, otherwise the sum of:
+          1  a requested profile does not exist
+          4  -saveall found no windows (the saved profile is kept)
+          8  the settings file could not be read or written
         Example: winmangrus.exe -restore="Home layout" -autoexit
         """;
 
@@ -49,15 +52,22 @@ static unsafe class Program
             return isHelp ? 0 : 2;
         }
 
-        bool autoExit = false;
+        bool autoExit = args.Any(a => a.TrimStart('-', '/').Equals("autoexit", StringComparison.OrdinalIgnoreCase));
         int exitCode = 0;
-        foreach (var raw in args)
+        try
         {
-            var arg = raw.TrimStart('-', '/');
-            if (arg.Equals("saveall", StringComparison.OrdinalIgnoreCase)) Layout.SaveProfile("Default", Layout.Enumerate());
-            else if (arg.Equals("restore", StringComparison.OrdinalIgnoreCase)) exitCode |= Layout.Restore("Default") ? 0 : 1;
-            else if (arg.StartsWith("restore=", StringComparison.OrdinalIgnoreCase)) exitCode |= Layout.Restore(arg[8..].Trim('"')) ? 0 : 1;
-            else if (arg.Equals("autoexit", StringComparison.OrdinalIgnoreCase)) autoExit = true;
+            foreach (var raw in args)
+            {
+                var arg = raw.TrimStart('-', '/');
+                if (arg.Equals("saveall", StringComparison.OrdinalIgnoreCase)) exitCode |= Layout.SaveProfile("Default", Layout.Enumerate()) > 0 ? 0 : 4;
+                else if (arg.Equals("restore", StringComparison.OrdinalIgnoreCase)) exitCode |= Layout.Restore("Default") ? 0 : 1;
+                else if (arg.StartsWith("restore=", StringComparison.OrdinalIgnoreCase)) exitCode |= Layout.Restore(arg[8..].Trim('"')) ? 0 : 1;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            exitCode |= 8;
+            if (!autoExit) MessageBoxW(0, ex.Message, About, MB_OK | MB_ICONERROR); // no dialog to block a scheduled task
         }
         if (autoExit) return exitCode;
 
@@ -208,13 +218,32 @@ static unsafe class Program
 
     static void RegisterSavedHotkeys()
     {
-        var failed = Settings.Load().DesktopHotkeys.Where(n => n is >= 1 and <= MaxDesktops && !RegisterDesktopHotkey(n)).ToList();
+        var saved = Settings.Load().DesktopHotkeys.Where(n => n is >= 1 and <= MaxDesktops).ToList();
+        // Without the DLL a registered hotkey would only swallow Ctrl+N and fail on every press.
+        if (saved.Count == 0 || !VirtualDesktopsAvailable()) return;
+        var failed = saved.Where(n => !RegisterDesktopHotkey(n)).ToList();
         if (failed.Count > 0)
             MessageBoxW(0, $"Already in use by another program: {string.Join(", ", failed.Select(n => $"Ctrl+{n}"))}", About, MB_OK | MB_ICONERROR);
     }
 
-    static void ToggleDesktopHotkey(Settings s, int n)
+    /// <summary>Loads VirtualDesktopAccessor.dll; on failure tells the user and returns false.</summary>
+    static bool VirtualDesktopsAvailable()
     {
+        try
+        {
+            GetDesktopCount();
+            return true;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            MessageBoxW(0, "Desktop hotkeys are off: VirtualDesktopAccessor.dll is missing next to winmangrus.exe or is not a compatible version.", About, MB_OK | MB_ICONERROR);
+            return false;
+        }
+    }
+
+    static void ToggleDesktopHotkey(int n)
+    {
+        var s = Settings.Load(); // fresh: another instance may have saved while the menu was open
         if (_hotkeys.Remove(n))
         {
             UnregisterHotKey(_hwnd, n);
@@ -222,15 +251,7 @@ static unsafe class Program
         }
         else
         {
-            try
-            {
-                GetDesktopCount(); // fail now rather than on the first key press
-            }
-            catch (DllNotFoundException)
-            {
-                MessageBoxW(0, "VirtualDesktopAccessor.dll not found next to winmangrus.exe.", About, MB_OK | MB_ICONERROR);
-                return;
-            }
+            if (!VirtualDesktopsAvailable()) return; // fail now rather than on the first key press
             if (!RegisterDesktopHotkey(n))
             {
                 MessageBoxW(0, $"Ctrl+{n} is already in use by another program.", About, MB_OK | MB_ICONERROR);
@@ -290,9 +311,13 @@ static unsafe class Program
         switch (cmd)
         {
             case >= IdProfileBase: Layout.Restore(s.Profiles[cmd - IdProfileBase]); break;
-            case > IdHotkeyBase and <= IdHotkeyBase + MaxDesktops: ToggleDesktopHotkey(s, cmd - IdHotkeyBase); break;
+            case > IdHotkeyBase and <= IdHotkeyBase + MaxDesktops: ToggleDesktopHotkey(cmd - IdHotkeyBase); break;
             case IdManage: ManageWindow.Show(); break;
-            case IdAutoRestore: s.AutoRestore = !s.AutoRestore; s.Save(); break;
+            case IdAutoRestore:
+                var fresh = Settings.Load(); // another instance may have saved while the menu was open
+                fresh.AutoRestore = !s.AutoRestore;
+                fresh.Save();
+                break;
             case IdStartup: Startup.Enabled = !Startup.Enabled; break;
             case IdReleases: ShellExecuteW(0, null, ReleasesUrl, null, null, SW_SHOW); break;
             case IdExit: DestroyWindow(h); break;
