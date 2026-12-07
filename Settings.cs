@@ -7,6 +7,9 @@ namespace Winmangrus;
 
 enum WindowState { Normal, Maximized, Minimized }
 
+/// <summary>How the tray icon shows the current virtual desktop.</summary>
+enum DesktopIndicator { Badge, Digit, Off }
+
 sealed class SavedWindow
 {
     public string Exe { get; set; } = "";
@@ -32,6 +35,7 @@ sealed class Settings
     public bool AutoRestore { get; set; } = true;
     /// <summary>Desktop numbers (1-9) whose Ctrl+N hotkey switches to that virtual desktop.</summary>
     public List<int> DesktopHotkeys { get; set; } = [];
+    public DesktopIndicator DesktopIndicator { get; set; } = DesktopIndicator.Badge;
     public List<Profile> Profiles { get; set; } = [];
 
     // Relaxed escaping keeps non-ASCII window titles readable in the file.

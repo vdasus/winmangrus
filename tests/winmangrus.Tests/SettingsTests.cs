@@ -17,7 +17,7 @@ public sealed class SettingsTests : IDisposable
     [Trait("Priority", "High")]
     public void Saved_settings_load_back_unchanged()
     {
-        var s = new Settings { AutoRestore = false, DesktopHotkeys = [1, 3] };
+        var s = new Settings { AutoRestore = false, DesktopHotkeys = [1, 3], DesktopIndicator = DesktopIndicator.Off };
         s.Profiles.Add(new Profile
         {
             Name = "Home", Monitors = "0,0,1920x1080",
@@ -65,5 +65,15 @@ public sealed class SettingsTests : IDisposable
         var s = new Settings { Profiles = [new Profile { Name = "Home Layout" }] };
 
         s.Find("home layout").Should().BeSameAs(s.Profiles[0]);
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    [Trait("Priority", "Medium")]
+    public void File_without_desktop_indicator_loads_with_badge()
+    {
+        File.WriteAllText(Settings.FilePath, """{ "autoRestore": false }""");
+
+        Settings.Load().DesktopIndicator.Should().Be(DesktopIndicator.Badge);
     }
 }

@@ -11,7 +11,7 @@
 
   <!-- The application is a single Native AOT executable, so the code under test is compiled in from source. -->
   <ItemGroup>
-    <Compile Include="..\..\Settings.cs;..\..\Layout.cs;..\..\Native.cs" LinkBase="src" />
+    <Compile Include="..\..\Settings.cs;..\..\Layout.cs;..\..\Native.cs;..\..\DesktopIcon.cs" LinkBase="src" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AutoFixture" Version="4.18.1" />

@@ -76,6 +76,12 @@ unsafe struct LOGFONTW
 }
 
 [StructLayout(LayoutKind.Sequential)]
+struct BITMAPINFOHEADER { public uint Size; public int Width, Height; public ushort Planes, BitCount; public uint Compression, SizeImage; public int XPelsPerMeter, YPelsPerMeter; public uint ClrUsed, ClrImportant; }
+
+[StructLayout(LayoutKind.Sequential)]
+struct ICONINFO { public int IsIcon; public uint HotspotX, HotspotY; public nint Mask, Color; }
+
+[StructLayout(LayoutKind.Sequential)]
 struct NONCLIENTMETRICSW
 {
     public uint Size;
@@ -126,7 +132,10 @@ static unsafe partial class Native
     public const uint LVIF_TEXT = 1, LVCF_WIDTH = 2, LVCF_TEXT = 4, LVIS_STATEIMAGEMASK = 0xF000;
 
     // Tray
-    public const uint NIM_ADD = 0, NIM_DELETE = 2, NIF_MESSAGE = 1, NIF_ICON = 2, NIF_TIP = 4;
+    public const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIF_MESSAGE = 1, NIF_ICON = 2, NIF_TIP = 4;
+
+    // DrawText
+    public const uint DT_CENTER = 1, DT_VCENTER = 4, DT_SINGLELINE = 0x20;
 
     // MessageBox
     public const uint MB_OK = 0, MB_YESNO = 4, MB_ICONERROR = 0x10, MB_ICONQUESTION = 0x20, MB_ICONINFO = 0x40;
@@ -203,6 +212,21 @@ static unsafe partial class Native
     [LibraryImport("kernel32.dll")] public static partial int CloseHandle(nint h);
     [LibraryImport("gdi32.dll")] public static partial nint CreateFontIndirectW(LOGFONTW* lf);
     [LibraryImport("gdi32.dll")] public static partial int DeleteObject(nint obj);
+    [LibraryImport("gdi32.dll")] public static partial nint CreateCompatibleDC(nint hdc);
+    [LibraryImport("gdi32.dll")] public static partial int DeleteDC(nint hdc);
+    [LibraryImport("gdi32.dll")] public static partial nint SelectObject(nint hdc, nint obj);
+    [LibraryImport("gdi32.dll")] public static partial nint CreateDIBSection(nint hdc, BITMAPINFOHEADER* bmi, uint usage, void** bits, nint section, uint offset);
+    [LibraryImport("gdi32.dll")] public static partial int GetDIBits(nint hdc, nint bitmap, uint start, uint lines, void* bits, BITMAPINFOHEADER* bmi, uint usage);
+    [LibraryImport("gdi32.dll")] public static partial nint CreateBitmap(int w, int h, uint planes, uint bitCount, void* bits);
+    [LibraryImport("gdi32.dll")] public static partial int SetBkMode(nint hdc, int mode);
+    [LibraryImport("gdi32.dll")] public static partial uint SetTextColor(nint hdc, uint color);
+    [LibraryImport("gdi32.dll")] public static partial int GdiFlush();
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int DrawTextW(nint hdc, string text, int count, RECT* rc, uint format);
+    [LibraryImport("user32.dll")] public static partial int GetIconInfo(nint icon, ICONINFO* info);
+    [LibraryImport("user32.dll")] public static partial nint CreateIconIndirect(ICONINFO* info);
+    [LibraryImport("user32.dll")] public static partial nint CreateIconFromResourceEx(byte* bits, uint size, int isIcon, uint version, int cx, int cy, uint flags);
+    [LibraryImport("user32.dll")] public static partial int DestroyIcon(nint icon);
     [LibraryImport("dwmapi.dll")] public static partial int DwmGetWindowAttribute(nint h, uint attr, void* value, uint size);
     [LibraryImport("comctl32.dll")] public static partial int InitCommonControlsEx(long* icc);
     [LibraryImport("ole32.dll")] public static partial int CoInitializeEx(nint reserved, uint coInit);

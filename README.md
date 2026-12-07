@@ -19,7 +19,7 @@ Requirements: Windows 10 or 11, x64.
 ## Download
 
 Get `winmangrus.exe` from [Releases](https://github.com/vdasus/winmangrus/releases), put it in any folder, and run it.
-Enable *Start with Windows* in the tray menu if needed.
+Enable *Settings > Start with Windows* in the tray menu if needed.
 
 Each release has `SHA256SUMS.txt` with the SHA-256 checksums of its files; `sha256sum -c SHA256SUMS.txt` (or
 `Get-FileHash` in PowerShell) checks a download.
@@ -28,7 +28,8 @@ If your network blocks downloading `.exe` files, take `winmangrus-<version>-win-
 It contains `winmangrus.exe`, `VirtualDesktopAccessor.dll` and both licenses; unpack it into any folder.
 
 For the *Desktop hotkeys*, also download `VirtualDesktopAccessor.dll` from the same release and put it in the same
-folder as `winmangrus.exe`. Without it, everything else works; only the hotkeys cannot be enabled.
+folder as `winmangrus.exe`. Without it, everything else works; only the hotkeys cannot be enabled and the tray icon
+does not show the desktop number.
 
 ## Usage
 
@@ -37,15 +38,20 @@ folder as `winmangrus.exe`. Without it, everything else works; only the hotkeys 
 - **Right click** opens the menu:
   - *Restore: &lt;profile&gt;*: move the profile's windows back. The bold entry is the profile that matches the current
     monitor layout.
-  - *Auto-restore on display change / wake*: when monitors are connected, disconnected, or the PC wakes from sleep,
-    restore the most recently saved profile whose monitor layout matches the current one.
-  - *Start with Windows*: adds or removes `HKCU\...\CurrentVersion\Run\winmangrus`.
-  - *Desktop hotkeys*: enable or disable `Ctrl+1` ... `Ctrl+9` one by one; each switches to that virtual desktop.
-    All are disabled by default. Requires `VirtualDesktopAccessor.dll` next to `winmangrus.exe`; `dotnet publish`
-    copies it there from `lib/` (see [Third-party components](#third-party-components)). An enabled hotkey is taken
-    globally, so applications no longer receive it (for example, `Ctrl+1` for browser tabs). If another program (such
-    as AutoHotkey) already holds the key, enabling it fails with a message. After a switch, the window that was
-    active when you last left that desktop with a hotkey gets the focus back (or the topmost window there).
+  - *Settings*:
+    - *Auto-restore on display change / wake*: when monitors are connected, disconnected, or the PC wakes from sleep,
+      restore the most recently saved profile whose monitor layout matches the current one.
+    - *Start with Windows*: adds or removes `HKCU\...\CurrentVersion\Run\winmangrus`.
+    - *Desktop hotkeys*: enable or disable `Ctrl+1` ... `Ctrl+9` one by one; each switches to that virtual desktop.
+      All are disabled by default. Requires `VirtualDesktopAccessor.dll` next to `winmangrus.exe`; `dotnet publish`
+      copies it there from `lib/` (see [Third-party components](#third-party-components)). An enabled hotkey is taken
+      globally, so applications no longer receive it (for example, `Ctrl+1` for browser tabs). If another program
+      (such as AutoHotkey) already holds the key, enabling it fails with a message. After a switch, the window that
+      was active when you last left that desktop with a hotkey gets the focus back (or the topmost window there).
+    - *Desktop number in tray icon*: how the tray icon shows the current virtual desktop. *Badge in the corner*
+      (default) draws the number on a blue square over the icon; *Digit only* replaces the icon with the number
+      (desktops 1-9; from 10 on it falls back to the badge); *Off* keeps the plain icon. The tooltip names the desktop
+      too. Requires `VirtualDesktopAccessor.dll`.
   - *Releases page...*: opens the GitHub releases page in the browser to check for a newer version.
 
 Windows are matched by executable name and window class. An exact title match is preferred, so several windows of the

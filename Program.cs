@@ -6,7 +6,7 @@ namespace Winmangrus;
 static unsafe class Program
 {
     const uint WM_TRAY = WM_APP + 1, WM_DESKTOPCHANGED = WM_APP + 2; // the latter is posted by VirtualDesktopAccessor.dll
-    const int IdManage = 1, IdAutoRestore = 2, IdStartup = 3, IdExit = 4, IdReleases = 5, IdHotkeyBase = 100, IdProfileBase = 1000;
+    const int IdManage = 1, IdAutoRestore = 2, IdStartup = 3, IdExit = 4, IdReleases = 5, IdHotkeyBase = 100, IdIndicatorBase = 200, IdProfileBase = 1000;
     const int MaxDesktops = 9;
     const nint TimerAutoRestore = 1, TimerReleaseCtrl = 2;
     public const string Title = "winmangrus";
@@ -38,6 +38,10 @@ static unsafe class Program
     static readonly Dictionary<int, nint> _lastActive = []; // 0-based desktop number -> window active when a hotkey left it
     static bool _desktopHook, _switching; // _switching: the next WM_DESKTOPCHANGED comes from our hotkey
     public static nint Icon { get; private set; }
+    static int _iconSize;
+    static DesktopIndicator _indicator;
+    static nint _desktopIcon; // tray icon with the desktop number, 0 to show Icon
+    static string _tip = About;
 
     static int Main(string[] args)
     {
@@ -83,6 +87,8 @@ static unsafe class Program
         // Hidden top-level window (not message-only) so it receives WM_DISPLAYCHANGE and WM_POWERBROADCAST.
         _hwnd = CreateWindowExW(0, "winmangrus.main", Title, 0, 0, 0, 0, 0, 0, 0, Instance, 0);
         AddTrayIcon();
+        _indicator = Settings.Load().DesktopIndicator;
+        UpdateTrayIcon();
         RegisterSavedHotkeys();
 
         MSG msg;
@@ -102,22 +108,61 @@ static unsafe class Program
     static nint LoadTrayIcon()
     {
         uint dpi = GetDpiForSystem();
-        int size = GetSystemMetricsForDpi(49 /* SM_CXSMICON */, dpi);
+        int size = _iconSize = GetSystemMetricsForDpi(49 /* SM_CXSMICON */, dpi);
         // 32512 is the icon group id the SDK assigns to <ApplicationIcon>.
         var icon = LoadImageW(Instance, 32512, 1 /* IMAGE_ICON */, size, size, 0);
         if (icon == 0) ExtractIconExW(Environment.ProcessPath!, 0, null, &icon, 1);
         return icon;
     }
 
-    static void AddTrayIcon()
+    static void AddTrayIcon() => NotifyTray(NIM_ADD);
+
+    static void NotifyTray(uint msg)
     {
         var nid = new NOTIFYICONDATAW
         {
             Size = (uint)sizeof(NOTIFYICONDATAW), Hwnd = _hwnd, Id = 1,
-            Flags = NIF_MESSAGE | NIF_ICON | NIF_TIP, CallbackMessage = WM_TRAY, Icon = Icon,
+            Flags = NIF_MESSAGE | NIF_ICON | NIF_TIP, CallbackMessage = WM_TRAY, Icon = _desktopIcon != 0 ? _desktopIcon : Icon,
         };
-        About.AsSpan().CopyTo(new Span<char>(nid.Tip, 127));
-        Shell_NotifyIconW(NIM_ADD, &nid);
+        _tip.AsSpan(0, Math.Min(_tip.Length, 127)).CopyTo(new Span<char>(nid.Tip, 127));
+        Shell_NotifyIconW(msg, &nid);
+    }
+
+    /// <summary>Shows desktop (0-based; -1 = ask VirtualDesktopAccessor) in the tray icon and tooltip, as _indicator says.</summary>
+    static void UpdateTrayIcon(int desktop = -1)
+    {
+        nint icon = 0;
+        _tip = About;
+        if (_indicator != DesktopIndicator.Off)
+        {
+            try
+            {
+                EnsureDesktopHook();
+                if (desktop < 0) desktop = GetCurrentDesktopNumber();
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+            {
+                desktop = -1; // no DLL: plain icon, no message (the hotkeys report it when enabled)
+            }
+            if (desktop >= 0)
+            {
+                int n = desktop + 1;
+                if (_indicator == DesktopIndicator.Digit) icon = DesktopIcon.Digit(n, _iconSize);
+                if (icon == 0) icon = DesktopIcon.Badge(Icon, _iconSize, n); // Badge, or Digit past desktop 9
+                _tip = $"{About}\nDesktop {n}";
+            }
+        }
+        var old = _desktopIcon;
+        _desktopIcon = icon;
+        NotifyTray(NIM_MODIFY);
+        if (old != 0) DestroyIcon(old);
+    }
+
+    static void EnsureDesktopHook()
+    {
+        if (_desktopHook) return;
+        RegisterPostMessageHook(_hwnd, WM_DESKTOPCHANGED);
+        _desktopHook = true;
     }
 
     static void RemoveTrayIcon()
@@ -152,9 +197,13 @@ static unsafe class Program
                     KillTimer(h, TimerReleaseCtrl);
                     ReleaseCtrl();
                     return 0;
-                case WM_DESKTOPCHANGED when _switching:
-                    _switching = false;
-                    ActivateLast((int)l); // lParam is the new 0-based desktop number
+                case WM_DESKTOPCHANGED: // lParam is the new 0-based desktop number
+                    if (_switching)
+                    {
+                        _switching = false;
+                        ActivateLast((int)l);
+                    }
+                    UpdateTrayIcon((int)l);
                     return 0;
                 case WM_TIMER when w == TimerAutoRestore:
                     KillTimer(h, TimerAutoRestore);
@@ -169,6 +218,7 @@ static unsafe class Program
             {
                 AddTrayIcon();
                 if (_desktopHook) RestartVirtualDesktopAccessor(); // otherwise it keeps talking to the dead Explorer
+                UpdateTrayIcon();
             }
         }
         catch (Exception ex)
@@ -180,11 +230,7 @@ static unsafe class Program
 
     static void SwitchDesktop(int n)
     {
-        if (!_desktopHook)
-        {
-            RegisterPostMessageHook(_hwnd, WM_DESKTOPCHANGED);
-            _desktopHook = true;
-        }
+        EnsureDesktopHook();
         int current = GetCurrentDesktopNumber();
         var active = GetForegroundWindow();
         if (active != 0 && IsPinnedWindow(active) != 1) _lastActive[current] = active;
@@ -287,12 +333,19 @@ static unsafe class Program
             if (s.Profiles.Count == 0) AppendMenuW(menu, MF_GRAYED, 0, "No saved profiles");
             AppendMenuW(menu, MF_SEPARATOR, 0, null);
             AppendMenuW(menu, MF_STRING, IdManage, "Manage profiles...");
-            AppendMenuW(menu, s.AutoRestore ? MF_CHECKED : MF_STRING, IdAutoRestore, "Auto-restore on display change / wake");
-            AppendMenuW(menu, Startup.Enabled ? MF_CHECKED : MF_STRING, IdStartup, "Start with Windows");
-            nint hotkeys = CreatePopupMenu(); // destroyed together with the parent menu
+            nint settings = CreatePopupMenu(); // submenus are destroyed together with the parent menu
+            AppendMenuW(settings, s.AutoRestore ? MF_CHECKED : MF_STRING, IdAutoRestore, "Auto-restore on display change / wake");
+            AppendMenuW(settings, Startup.Enabled ? MF_CHECKED : MF_STRING, IdStartup, "Start with Windows");
+            nint hotkeys = CreatePopupMenu();
             for (int n = 1; n <= MaxDesktops; n++)
                 AppendMenuW(hotkeys, _hotkeys.Contains(n) ? MF_CHECKED : MF_STRING, IdHotkeyBase + n, $"Ctrl+{n}: desktop {n}");
-            AppendMenuW(menu, MF_POPUP, hotkeys, "Desktop hotkeys");
+            AppendMenuW(settings, MF_POPUP, hotkeys, "Desktop hotkeys");
+            nint indicator = CreatePopupMenu();
+            string[] indicators = ["Badge in the corner", "Digit only", "Off"]; // in DesktopIndicator order
+            for (int i = 0; i < indicators.Length; i++)
+                AppendMenuW(indicator, (int)_indicator == i ? MF_CHECKED : MF_STRING, IdIndicatorBase + i, indicators[i]);
+            AppendMenuW(settings, MF_POPUP, indicator, "Desktop number in tray icon");
+            AppendMenuW(menu, MF_POPUP, settings, "Settings");
             AppendMenuW(menu, MF_SEPARATOR, 0, null);
             AppendMenuW(menu, MF_STRING, IdReleases, "Releases page...");
             AppendMenuW(menu, MF_STRING, IdExit, "Exit");
@@ -312,6 +365,13 @@ static unsafe class Program
         {
             case >= IdProfileBase: Layout.Restore(s.Profiles[cmd - IdProfileBase]); break;
             case > IdHotkeyBase and <= IdHotkeyBase + MaxDesktops: ToggleDesktopHotkey(cmd - IdHotkeyBase); break;
+            case >= IdIndicatorBase and <= IdIndicatorBase + (int)DesktopIndicator.Off:
+                var saved = Settings.Load();
+                saved.DesktopIndicator = (DesktopIndicator)(cmd - IdIndicatorBase);
+                saved.Save();
+                _indicator = saved.DesktopIndicator;
+                UpdateTrayIcon();
+                break;
             case IdManage: ManageWindow.Show(); break;
             case IdAutoRestore:
                 var fresh = Settings.Load(); // another instance may have saved while the menu was open

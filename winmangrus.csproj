@@ -39,6 +39,11 @@
     <None Include="LICENSE" Link="LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Digit tray icons for desktops 1-9, loaded by DesktopIcon.Digit. -->
+  <ItemGroup>
+    <EmbeddedResource Include="resources\*.ico" LogicalName="digit%(Filename).ico" />
+  </ItemGroup>
+
   <!-- Bundles the publish folder into winmangrus-<version>-win-x64.zip inside it, for networks that block .exe downloads. -->
   <Target Name="ZipPublish" AfterTargets="Publish">
     <PropertyGroup>
