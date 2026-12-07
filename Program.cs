@@ -87,9 +87,19 @@ static unsafe class Program
         // Hidden top-level window (not message-only) so it receives WM_DISPLAYCHANGE and WM_POWERBROADCAST.
         _hwnd = CreateWindowExW(0, "winmangrus.main", Title, 0, 0, 0, 0, 0, 0, 0, Instance, 0);
         AddTrayIcon();
-        _indicator = Settings.Load().DesktopIndicator;
+        Settings settings;
+        try
+        {
+            settings = Settings.Load();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBoxW(0, $"Settings could not be read; starting without saved hotkeys.\n\n{ex.Message}", About, MB_OK | MB_ICONERROR);
+            settings = new();
+        }
+        _indicator = settings.DesktopIndicator;
         UpdateTrayIcon();
-        RegisterSavedHotkeys();
+        RegisterSavedHotkeys(settings);
 
         MSG msg;
         while (GetMessageW(&msg, 0, 0, 0) > 0)
@@ -262,9 +272,9 @@ static unsafe class Program
     static bool RegisterDesktopHotkey(int n) =>
         RegisterHotKey(_hwnd, n, MOD_CONTROL | MOD_NOREPEAT, (uint)('0' + n)) != 0 && _hotkeys.Add(n);
 
-    static void RegisterSavedHotkeys()
+    static void RegisterSavedHotkeys(Settings settings)
     {
-        var saved = Settings.Load().DesktopHotkeys.Where(n => n is >= 1 and <= MaxDesktops).ToList();
+        var saved = settings.DesktopHotkeys.Where(n => n is >= 1 and <= MaxDesktops).ToList();
         // Without the DLL a registered hotkey would only swallow Ctrl+N and fail on every press.
         if (saved.Count == 0 || !VirtualDesktopsAvailable()) return;
         var failed = saved.Where(n => !RegisterDesktopHotkey(n)).ToList();
@@ -304,6 +314,13 @@ static unsafe class Program
                 return;
             }
             if (!s.DesktopHotkeys.Contains(n)) s.DesktopHotkeys.Add(n);
+            if (s.DesktopIndicator == DesktopIndicator.Off && !s.IndicatorHintShown)
+            {
+                s.IndicatorHintShown = true;
+                s.Save();
+                MessageBoxW(0, "The tray icon can also show the number of the current desktop: Settings > Desktop number in tray icon.", About, MB_OK | MB_ICONINFO);
+                return;
+            }
         }
         s.Save();
     }

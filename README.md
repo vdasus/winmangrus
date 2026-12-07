@@ -49,8 +49,9 @@ does not show the desktop number.
       (such as AutoHotkey) already holds the key, enabling it fails with a message. After a switch, the window that
       was active when you last left that desktop with a hotkey gets the focus back (or the topmost window there).
     - *Desktop number in tray icon*: how the tray icon shows the current virtual desktop. *Badge in the corner*
-      (default) draws the number on a blue square over the icon; *Digit only* replaces the icon with the number
-      (desktops 1-9; from 10 on it falls back to the badge); *Off* keeps the plain icon. The tooltip names the desktop
+      draws the number on a blue square over the icon; *Digit only* replaces the icon with the number (desktops 1-9;
+      from 10 on it falls back to the badge); *Off* (default) keeps the plain icon. Enabling the first desktop hotkey
+      points to this option once. The tooltip names the desktop
       too. Requires `VirtualDesktopAccessor.dll`.
   - *Releases page...*: opens the GitHub releases page in the browser to check for a newer version.
 

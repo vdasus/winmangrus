@@ -17,7 +17,7 @@ public sealed class SettingsTests : IDisposable
     [Trait("Priority", "High")]
     public void Saved_settings_load_back_unchanged()
     {
-        var s = new Settings { AutoRestore = false, DesktopHotkeys = [1, 3], DesktopIndicator = DesktopIndicator.Off };
+        var s = new Settings { AutoRestore = false, DesktopHotkeys = [1, 3], DesktopIndicator = DesktopIndicator.Digit, IndicatorHintShown = true };
         s.Profiles.Add(new Profile
         {
             Name = "Home", Monitors = "0,0,1920x1080",
@@ -70,9 +70,37 @@ public sealed class SettingsTests : IDisposable
     [Fact]
     [Trait("Category", "Unit")]
     [Trait("Priority", "Medium")]
-    public void File_without_desktop_indicator_loads_with_badge()
+    public void File_without_desktop_indicator_loads_with_off()
     {
         File.WriteAllText(Settings.FilePath, """{ "autoRestore": false }""");
+
+        Settings.Load().DesktopIndicator.Should().Be(DesktopIndicator.Off);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [Trait("Priority", "High")]
+    [InlineData("\"Ring\"")]
+    [InlineData("\"7\"")]
+    [InlineData("1")]
+    [InlineData("{ \"a\": [1] }")]
+    public void Unknown_desktop_indicator_reads_as_off_and_keeps_the_profiles(string value)
+    {
+        File.WriteAllText(Settings.FilePath, $$"""{ "desktopIndicator": {{value}}, "profiles": [ { "name": "Home" } ] }""");
+
+        var s = Settings.Load();
+
+        s.DesktopIndicator.Should().Be(DesktopIndicator.Off);
+        s.Profiles.Should().ContainSingle(p => p.Name == "Home");
+        File.Exists(Settings.FilePath + ".bad").Should().BeFalse();
+    }
+
+    [Fact]
+    [Trait("Category", "Unit")]
+    [Trait("Priority", "Medium")]
+    public void Desktop_indicator_name_is_read_ignoring_case()
+    {
+        File.WriteAllText(Settings.FilePath, """{ "desktopIndicator": "badge" }""");
 
         Settings.Load().DesktopIndicator.Should().Be(DesktopIndicator.Badge);
     }
